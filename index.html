@@ -183,7 +183,7 @@
   }
 
   function refreshState() {
-    $('empState').textContent = me.openSince ? 'Punched in since ' + me.openSince : 'Not punched in';
+    $('empState').textContent = me.openSince ? 'Punched in since ' + me.openSince + '. Punch out when you finish.' : 'Not punched in';
     var needEnroll = me.faceRequired && !me.enrolled;
     show('enrollBox', needEnroll);
     show('punchBox', !needEnroll);
@@ -209,7 +209,7 @@
     var faceOk = me.faceRequired ? (faceFresh() && face.ok) : true;
     var ready = !busy && faceOk && gpsFresh();
     $('btnEnroll').disabled = busy || !faceFresh();
-    $('btnIn').disabled = !ready || !!me.openSince;
+    $('btnIn').disabled = !ready;
     $('btnOut').disabled = !ready || !me.openSince;
   }
 
@@ -351,6 +351,10 @@
     if (me.faceRequired && !(faceFresh() && face.ok)) return;
     var payload = { code: me.code, pin: me.pin, type: type, lat: gps.lat, lng: gps.lng, acc: gps.acc,
                     descriptor: face ? face.descriptor : null, photo: snapshot(), thumb: thumb() };
+    sendPunch(payload);
+  }
+
+  function sendPunch(payload) {
     setBusy(true); message('punchMsg', 'ok', 'Saving…');
     google.script.run
       .withSuccessHandler(function (r) {
@@ -360,6 +364,9 @@
           message('punchMsg', 'ok', '✔ ' + r.msg, r.detail);
           if (selfieMode) { face = null; setStat('Face', '', 'Take a new selfie for the next punch.'); }
           refreshState();
+        } else if (r && r.confirm && !payload.force) {
+          if (window.confirm(r.msg)) { payload.force = true; sendPunch(payload); }
+          else message('punchMsg', 'err', 'Punch in cancelled.');
         } else {
           message('punchMsg', 'err', (r && r.msg) || 'Punch failed.');
         }
