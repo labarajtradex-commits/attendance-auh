@@ -51,6 +51,11 @@
   <div id="vLogin">
     <h1>Tradex Engineering Industries LLC - Abu Dhabi - Attendance</h1>
     <div class="sub">Site staff attendance. Sign in with your employee code and PIN.</div>
+
+    <div id="installBox" class="hide" style="margin-top:14px"><button id="btnInstall" class="btn-in">Install app on this phone</button></div>
+    <div id="iosTip" class="sub hide" style="margin-top:14px">First time here? Tap the Share button in Safari, then "Add to Home Screen" so this opens like an app next time.</div>
+    <div id="genericTip" class="sub hide" style="margin-top:14px">First time here? Open your browser menu and choose "Add to Home screen" / "Install app" so this opens like an app next time.</div>
+
     <div class="card" style="margin-top:14px">
       <label for="code">Employee code</label>
       <input id="code" autocomplete="off" autocapitalize="characters">
@@ -60,8 +65,8 @@
       <button id="btnLogin">Continue</button>
     </div>
     <div id="loginMsg" class="msg err hide" style="margin-top:14px"></div>
-    <div id="installBox" class="hide" style="margin-top:14px"><button id="btnInstall" class="btn-in">Install app on this phone</button></div>
-    <div id="iosTip" class="sub hide" style="margin-top:14px">iPhone: tap the Share button in Safari, then "Add to Home Screen" to install this app.</div>
+    <div class="sub" style="margin-top:14px; text-align:center"><a href="#" id="linkStatus">Check my punch status</a></div>
+    <div id="statusMsg" class="msg hide" style="margin-top:10px"></div>
   </div>
 
   <!-- ============ PUNCH ============ -->
@@ -108,7 +113,7 @@
 (function () {
   var MODELS = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model/';
   var $ = function (id) { return document.getElementById(id); };
-  var API = 'PASTE_YOUR_ABU_DHABI_WEB_APP_URL_HERE';
+  var API = 'https://script.google.com/macros/s/AKfycbxCrNhHqC0OlK3xypkQwUajfz5xbg0aYmE1bK7zaCTH1N3tcNBFJyWEtMu7iknO7Vyj/exec';
   var google = { script: {} };
   Object.defineProperty(google.script, 'run', { get: function () {
     var ok = function () {}, fail = function () {};
@@ -116,7 +121,7 @@
       withSuccessHandler: function (f) { ok = f; return o; },
       withFailureHandler: function (f) { fail = f; return o; }
     };
-    ['login', 'enroll', 'punch', 'ping'].forEach(function (fn) {
+    ['login', 'enroll', 'punch', 'ping', 'status'].forEach(function (fn) {
       o[fn] = function () {
         var args = Array.prototype.slice.call(arguments);
         fetch(API, { method: 'POST', redirect: 'follow',
@@ -166,6 +171,32 @@
         message('loginMsg', 'err', 'No connection to server.', e && e.message);
       })
       .login(code, pin);
+  };
+
+  $('linkStatus').onclick = function (ev) {
+    ev.preventDefault();
+    var code = $('code').value.trim(), pin = $('pin').value.trim();
+    if (!code || !pin) {
+      message('statusMsg', 'err', 'Enter your employee code and PIN above first, then tap this link.');
+      show('statusMsg', true);
+      return;
+    }
+    var link = this, old = link.textContent;
+    link.textContent = 'Checking…';
+    show('statusMsg', false);
+    google.script.run
+      .withSuccessHandler(function (r) {
+        link.textContent = old;
+        if (!r || !r.ok) { message('statusMsg', 'err', (r && r.msg) || 'Could not check status.'); show('statusMsg', true); return; }
+        message('statusMsg', r.state === 'NONE' ? 'err' : 'ok', r.msg);
+        show('statusMsg', true);
+      })
+      .withFailureHandler(function (e) {
+        link.textContent = old;
+        message('statusMsg', 'err', 'No connection to server.', e && e.message);
+        show('statusMsg', true);
+      })
+      .status(code, pin);
   };
 
   $('btnLogout').onclick = function () {
@@ -381,7 +412,7 @@
   var deferred = null;
   var standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
   window.addEventListener('beforeinstallprompt', function (e) {
-    e.preventDefault(); deferred = e; if (!standalone) show('installBox', true);
+    e.preventDefault(); deferred = e; if (!standalone) { show('installBox', true); show('genericTip', false); }
   });
   $('btnInstall').onclick = function () {
     if (!deferred) return;
@@ -390,7 +421,12 @@
   };
   window.addEventListener('appinstalled', function () { show('installBox', false); });
   var isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  if (isIos && !standalone) show('iosTip', true);
+  if (isIos && !standalone) {
+    show('iosTip', true);
+  } else if (!standalone) {
+    // Fallback for browsers that never fire beforeinstallprompt (Firefox, in-app webviews, etc.)
+    setTimeout(function () { if (!deferred) show('genericTip', true); }, 2500);
+  }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 
   /* ---------------- warm up: wake the server and load face models before login ---------------- */
