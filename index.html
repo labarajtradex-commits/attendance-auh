@@ -90,7 +90,11 @@
       <div class="stat"><span class="dot" id="dGps"></span><span id="tGps">Getting GPS location…</span></div>
     </div>
 
-    <div id="selfieBox" class="hide" style="margin-top:12px"><button id="btnSelfie">Take selfie</button><input type="file" id="selfie" accept="image/*" capture="user" class="hide"></div>
+    <div id="selfieBox" class="hide" style="margin-top:12px">
+      <button id="btnSelfie">Take selfie</button>
+      <input type="file" id="selfie" accept="image/*" capture="user" class="hide">
+      <button id="btnRetryCam" class="btn-ghost" style="margin-top:8px">Try live camera again</button>
+    </div>
 
     <div id="punchMsg" class="msg hide" style="margin-top:12px"></div>
 
@@ -247,18 +251,27 @@
   /* ---------------- camera + face ---------------- */
   function startCamera() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      useSelfie(); return;
+      useSelfie('Live camera is not available in this browser.'); return;
     }
+    setStat('Face', '', 'Requesting camera…');
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
       .then(function (s) {
         stream = s; $('video').srcObject = s;
+        selfieMode = false; show('selfieBox', false); show('photo', false);
         setStat('Face', '', 'Loading face detection…');
         return loadModels();
       })
       .then(function () { if (stream) { setStat('Face', '', 'Look at the camera'); loop(); } })
       .catch(function (e) {
-        if (!stream) { useSelfie(); return; }
-        setStat('Face', 'err', 'Camera / face detection error: ' + (e && e.message ? e.message : e));
+        if (stream) { setStat('Face', 'err', 'Camera / face detection error: ' + (e && e.message ? e.message : e)); return; }
+        var name = e && e.name;
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+          useSelfie('Camera permission is blocked for this app. Open your browser\u2019s site settings, allow Camera, then tap "Try live camera again" below.');
+        } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+          useSelfie('No front camera was found on this device. Use "Take selfie" instead.');
+        } else {
+          useSelfie('Could not start the live camera (' + (name || (e && e.message) || 'unknown error') + '). Tap "Take selfie", or try again below.');
+        }
       });
   }
 
@@ -290,11 +303,12 @@
       .catch(function () { next(); });
   }
 
-  function useSelfie() {
+  function useSelfie(reason) {
     selfieMode = true; show('selfieBox', true);
-    setStat('Face', '', 'Live camera is blocked here. Tap "Take selfie".');
+    setStat('Face', '', reason || 'Live camera is blocked here. Tap "Take selfie".');
     loadModels().catch(function (e) { setStat('Face', 'err', 'Face detection could not load: ' + (e && e.message ? e.message : e)); });
   }
+  $('btnRetryCam').onclick = function () { startCamera(); };
   $('btnSelfie').onclick = function () { $('selfie').value = ''; $('selfie').click(); };
   $('selfie').onchange = function () {
     var f = this.files && this.files[0]; if (!f) return;
