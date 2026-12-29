@@ -273,17 +273,27 @@
     clearTimeout(loginTimer);
     if (!loginStream) return;
     var v = $('loginVideo');
-    var next = function () { loginTimer = setTimeout(loginLoop, 600); };
+    var next = function () { loginTimer = setTimeout(loginLoop, 400); };
     if (identifying || v.readyState < 2) { next(); return; }
-    faceapi.detectSingleFace(v, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }))
-      .withFaceLandmarks(true).withFaceDescriptor()
-      .then(function (d) {
-        if (d && d.detection.box.width > v.videoWidth * 0.18) {
+    var opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
+    // Cheap pass: just find the face box. The heavy 128-point descriptor is only
+    // computed when a good face is present and the throttle window is open.
+    faceapi.detectSingleFace(v, opts)
+      .then(function (det) {
+        if (det && det.box.width > v.videoWidth * 0.18) {
           $('loginCam').className = 'cam ok';
-          if (Date.now() - lastIdentify > 2500) tryIdentify(d.descriptor);
+          if (Date.now() - lastIdentify > 2000) {
+            identifying = true;
+            setStat('Login', '', 'Recognizing…');
+            faceapi.detectSingleFace(v, opts).withFaceLandmarks(true).withFaceDescriptor()
+              .then(function (d) { if (d) { tryIdentify(d.descriptor); } else { identifying = false; } })
+              .catch(function () { identifying = false; });
+          } else {
+            setStat('Login', '', 'Hold still…');
+          }
         } else {
           $('loginCam').className = 'cam bad';
-          setStat('Login', '', d ? 'Move a little closer' : 'Look at the camera');
+          setStat('Login', '', det ? 'Move a little closer' : 'Look at the camera');
         }
         next();
       })
@@ -396,7 +406,7 @@
     var v = $('video');
     var next = function () { loopTimer = setTimeout(loop, 500); };
     if (busy || v.readyState < 2) { next(); return; }
-    faceapi.detectSingleFace(v, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }))
+    faceapi.detectSingleFace(v, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }))
       .withFaceLandmarks(true).withFaceDescriptor()
       .then(function (d) {
         if (d && d.detection.box.width > v.videoWidth * 0.18) {
@@ -463,15 +473,18 @@
   /* ---------------- GPS ---------------- */
   function startGps() {
     if (!navigator.geolocation) { setStat('Gps', 'err', 'GPS not supported on this phone/browser.'); return; }
-    watchId = navigator.geolocation.watchPosition(function (p) {
+    var onPos = function (p) {
       gps = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, at: Date.now() };
       setStat('Gps', 'ok', 'Location ready  (' + gps.lat.toFixed(5) + ', ' + gps.lng.toFixed(5) + '  ±' + Math.round(gps.acc) + ' m)');
       updateButtons();
-    }, function (e) {
+    };
+    var onErr = function (e) {
       setStat('Gps', 'err', e.code === 1 ? 'Location blocked. Turn on GPS and allow location for this app, then reopen it.'
                                          : 'Cannot get location. Turn on GPS and go near a window or outside.');
       updateButtons();
-    }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+    };
+    navigator.geolocation.getCurrentPosition(onPos, function () {}, { enableHighAccuracy: true, maximumAge: 120000, timeout: 10000 });
+    watchId = navigator.geolocation.watchPosition(onPos, onErr, { enableHighAccuracy: true, maximumAge: 30000, timeout: 30000 });
   }
 
   function stopAll() {
