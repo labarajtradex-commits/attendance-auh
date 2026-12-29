@@ -50,21 +50,38 @@
   <!-- ============ LOGIN ============ -->
   <div id="vLogin">
     <h1>Tradex Engineering Industries LLC - Abu Dhabi - Attendance</h1>
-    <div class="sub">Site staff attendance. Sign in with your employee code and PIN.</div>
+    <div class="sub">Look at the camera — it recognizes your face and signs you in automatically.</div>
 
     <div id="installBox" class="hide" style="margin-top:14px"><button id="btnInstall" class="btn-in">Install app on this phone</button></div>
     <div id="iosTip" class="sub hide" style="margin-top:14px">First time here? Tap the Share button in Safari, then "Add to Home Screen" so this opens like an app next time.</div>
     <div id="genericTip" class="sub hide" style="margin-top:14px">First time here? Open your browser menu and choose "Add to Home screen" / "Install app" so this opens like an app next time.</div>
 
-    <div class="card" style="margin-top:14px">
-      <label for="code">Employee code</label>
-      <input id="code" autocomplete="off" autocapitalize="characters">
-      <label for="pin">PIN</label>
-      <input id="pin" type="password" inputmode="numeric" autocomplete="off">
-      <div style="height:16px"></div>
-      <button id="btnLogin">Continue</button>
+    <!-- Face sign-in -->
+    <div id="faceLogin" style="margin-top:14px">
+      <div class="cam" id="loginCam">
+        <video id="loginVideo" autoplay muted playsinline></video>
+        <div class="clock" id="loginClock"></div>
+      </div>
+      <div class="card" style="margin-top:12px; padding:8px 16px">
+        <div class="stat"><span class="dot" id="dLogin"></span><span id="tLogin">Starting camera…</span></div>
+      </div>
     </div>
-    <div id="loginMsg" class="msg err hide" style="margin-top:14px"></div>
+
+    <div class="sub" style="margin-top:14px; text-align:center"><a href="#" id="linkSignin">First time? Sign in with code &amp; PIN to register</a></div>
+
+    <!-- Manual sign-in (first-timers / fallback) -->
+    <div id="signinCard" class="hide">
+      <div class="card" style="margin-top:10px">
+        <label for="code">Employee code</label>
+        <input id="code" autocomplete="off" autocapitalize="characters">
+        <label for="pin">PIN</label>
+        <input id="pin" type="password" inputmode="numeric" autocomplete="off">
+        <div style="height:16px"></div>
+        <button id="btnLogin">Continue</button>
+      </div>
+      <div id="loginMsg" class="msg err hide" style="margin-top:14px"></div>
+    </div>
+
     <div class="sub" style="margin-top:14px; text-align:center"><a href="#" id="linkStatus">Check my punch status</a></div>
     <div id="statusMsg" class="msg hide" style="margin-top:10px"></div>
   </div>
@@ -125,7 +142,7 @@
       withSuccessHandler: function (f) { ok = f; return o; },
       withFailureHandler: function (f) { fail = f; return o; }
     };
-    ['login', 'enroll', 'punch', 'ping', 'status'].forEach(function (fn) {
+    ['login', 'enroll', 'punch', 'ping', 'status', 'identify'].forEach(function (fn) {
       o[fn] = function () {
         var args = Array.prototype.slice.call(arguments);
         fetch(API, { method: 'POST', redirect: 'follow',
@@ -137,9 +154,9 @@
     return o;
   } });
 
-  var me = null;            // {code, pin, name, enrolled, faceRequired, openSince, face, threshold}
-  var face = null;          // {descriptor:[128], at:ms, ok:bool}
-  var gps = null;           // {lat, lng, acc, at:ms}
+  var me = null;
+  var face = null;
+  var gps = null;
   var modelsP = null, selfieMode = false, shot = null, busy = false, modelsReady = false, loopTimer = null, watchId = null, stream = null;
 
   function show(el, on) { $(el).classList.toggle('hide', !on); }
@@ -203,13 +220,101 @@
       .status(code, pin);
   };
 
+  $('linkSignin').onclick = function (ev) {
+    ev.preventDefault();
+    show('signinCard', true);
+    $('code').focus();
+  };
+
   $('btnLogout').onclick = function () {
     stopAll(); me = null; $('pin').value = '';
     show('vPunch', false); show('vLogin', true);
+    startLoginCamera();
   };
+
+  /* ---------------- face sign-in (no code/PIN) ---------------- */
+  var loginStream = null, loginTimer = null, lastIdentify = 0, identifying = false;
+
+  function startLoginCamera() {
+    show('signinCard', false);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      loginFallback('Live camera is not available here. Sign in with your code & PIN.'); return;
+    }
+    setStat('Login', '', 'Starting camera…');
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+      .then(function (s) {
+        loginStream = s; $('loginVideo').srcObject = s;
+        setStat('Login', '', 'Loading face recognition…');
+        return loadModels();
+      })
+      .then(function () { if (loginStream) { setStat('Login', '', 'Look at the camera'); loginLoop(); } })
+      .catch(function (e) {
+        var name = e && e.name;
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+          loginFallback('Camera is blocked. Allow Camera in your browser settings, or sign in with your code & PIN.');
+        } else {
+          loginFallback('Could not start the camera. Sign in with your code & PIN.');
+        }
+      });
+  }
+
+  function loginFallback(msg) {
+    setStat('Login', 'err', msg);
+    show('signinCard', true);
+  }
+
+  function stopLoginCamera() {
+    clearTimeout(loginTimer); loginTimer = null;
+    if (loginStream) { loginStream.getTracks().forEach(function (t) { t.stop(); }); loginStream = null; }
+  }
+
+  function loginLoop() {
+    clearTimeout(loginTimer);
+    if (!loginStream) return;
+    var v = $('loginVideo');
+    var next = function () { loginTimer = setTimeout(loginLoop, 600); };
+    if (identifying || v.readyState < 2) { next(); return; }
+    faceapi.detectSingleFace(v, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }))
+      .withFaceLandmarks(true).withFaceDescriptor()
+      .then(function (d) {
+        if (d && d.detection.box.width > v.videoWidth * 0.18) {
+          $('loginCam').className = 'cam ok';
+          if (Date.now() - lastIdentify > 2500) tryIdentify(d.descriptor);
+        } else {
+          $('loginCam').className = 'cam bad';
+          setStat('Login', '', d ? 'Move a little closer' : 'Look at the camera');
+        }
+        next();
+      })
+      .catch(function () { next(); });
+  }
+
+  function tryIdentify(desc) {
+    identifying = true; lastIdentify = Date.now();
+    setStat('Login', '', 'Recognizing…');
+    var arr = Array.prototype.slice.call(desc);
+    google.script.run
+      .withSuccessHandler(function (r) {
+        identifying = false;
+        if (r && r.ok) {
+          stopLoginCamera();
+          me = r; store('att_code', r.code);
+          setStat('Login', 'ok', 'Welcome, ' + r.name);
+          openPunch();
+        } else {
+          setStat('Login', 'err', (r && r.msg) || 'Face not recognized.');
+        }
+      })
+      .withFailureHandler(function (e) {
+        identifying = false;
+        setStat('Login', 'err', 'No connection to server. Trying again…');
+      })
+      .identify(arr);
+  }
 
   /* ---------------- punch screen ---------------- */
   function openPunch() {
+    stopLoginCamera();
     show('vLogin', false); show('vPunch', true); show('punchMsg', false);
     $('empName').textContent = me.name;
     refreshState();
@@ -438,18 +543,19 @@
   if (isIos && !standalone) {
     show('iosTip', true);
   } else if (!standalone) {
-    // Fallback for browsers that never fire beforeinstallprompt (Firefox, in-app webviews, etc.)
     setTimeout(function () { if (!deferred) show('genericTip', true); }, 2500);
   }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 
-  /* ---------------- warm up: wake the server and load face models before login ---------------- */
+  /* ---------------- warm up: wake the server, then start face sign-in ---------------- */
   google.script.run.withSuccessHandler(function () {}).withFailureHandler(function () {}).ping();
-  setTimeout(function () { loadModels().catch(function () {}); }, 500);
+  startLoginCamera();
 
   /* ---------------- clock ---------------- */
   setInterval(function () {
-    $('clock').textContent = new Date().toLocaleTimeString([], { hour12: false });
+    var t = new Date().toLocaleTimeString([], { hour12: false });
+    $('clock').textContent = t;
+    $('loginClock').textContent = t;
     if (me) updateButtons();
   }, 1000);
 })();
