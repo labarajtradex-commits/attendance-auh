@@ -90,7 +90,8 @@
   <div id="vPunch" class="hide">
     <div class="row" style="align-items:center">
       <div style="flex:1">
-        <h1 id="empName"></h1>
+        <div class="sub" style="margin-bottom:2px; color:var(--in)">✓ Signed in as</div>
+        <h1 id="empName" style="color:var(--in); font-size:24px"></h1>
         <div class="sub" id="empState"></div>
       </div>
       <div style="width:90px"><button class="btn-ghost" id="btnLogout">Change user</button></div>
@@ -316,7 +317,7 @@
   function openPunch() {
     stopLoginCamera();
     show('vLogin', false); show('vPunch', true); show('punchMsg', false);
-    $('empName').textContent = me.name;
+    $('empName').textContent = me.name + (me.code ? ' (' + me.code + ')' : '');
     refreshState();
     startCamera();
     startGps();
