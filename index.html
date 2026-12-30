@@ -50,7 +50,7 @@
   <!-- ============ LOGIN ============ -->
   <div id="vLogin">
     <h1>Tradex Engineering Industries LLC - Abu Dhabi - Attendance</h1>
-    <div class="sub">Look at the camera — it recognizes your face and signs you in automatically.</div>
+    <div class="sub">Look at the camera to sign in automatically with your face.</div>
 
     <div id="installBox" class="hide" style="margin-top:14px"><button id="btnInstall" class="btn-in">Install app on this phone</button></div>
     <div id="iosTip" class="sub hide" style="margin-top:14px">First time here? Tap the Share button in Safari, then "Add to Home Screen" so this opens like an app next time.</div>
@@ -63,7 +63,7 @@
         <div class="clock" id="loginClock"></div>
       </div>
       <div class="card" style="margin-top:12px; padding:8px 16px">
-        <div class="stat"><span class="dot" id="dLogin"></span><span id="tLogin">Starting camera…</span></div>
+        <div class="stat"><span class="dot" id="dLogin"></span><span id="tLogin">Starting camera...</span></div>
       </div>
     </div>
 
@@ -90,7 +90,7 @@
   <div id="vPunch" class="hide">
     <div class="row" style="align-items:center">
       <div style="flex:1">
-        <div class="sub" style="margin-bottom:2px; color:var(--in)">✓ Signed in as</div>
+        <div class="sub" style="margin-bottom:2px; color:var(--in)">Signed in as</div>
         <h1 id="empName" style="color:var(--in); font-size:24px"></h1>
         <div class="sub" id="empState"></div>
       </div>
@@ -104,8 +104,8 @@
     </div>
 
     <div class="card" style="margin-top:12px; padding:8px 16px">
-      <div class="stat"><span class="dot" id="dFace"></span><span id="tFace">Starting camera…</span></div>
-      <div class="stat"><span class="dot" id="dGps"></span><span id="tGps">Getting GPS location…</span></div>
+      <div class="stat"><span class="dot" id="dFace"></span><span id="tFace">Starting camera...</span></div>
+      <div class="stat"><span class="dot" id="dGps"></span><span id="tGps">Getting GPS location...</span></div>
     </div>
 
     <div id="selfieBox" class="hide" style="margin-top:12px">
@@ -125,6 +125,12 @@
       <button class="btn-in" id="btnIn" disabled>PUNCH IN</button>
       <button class="btn-out" id="btnOut" disabled>PUNCH OUT</button>
     </div>
+
+    <div id="infoBox" class="hide" style="margin-top:12px; padding:10px 14px; background:var(--card); border:1px solid var(--line); border-radius:12px; font-size:13px; line-height:1.7">
+      <div id="iSite" style="color:var(--in); font-weight:600"></div>
+      <div id="iToday" style="color:var(--mute)"></div>
+      <div id="iYest" style="color:var(--mute)"></div>
+    </div>
   </div>
 </div>
 
@@ -143,7 +149,7 @@
       withSuccessHandler: function (f) { ok = f; return o; },
       withFailureHandler: function (f) { fail = f; return o; }
     };
-    ['login', 'enroll', 'punch', 'ping', 'status', 'identify'].forEach(function (fn) {
+    ['login', 'enroll', 'punch', 'ping', 'status', 'identify', 'info'].forEach(function (fn) {
       o[fn] = function () {
         var args = Array.prototype.slice.call(arguments);
         fetch(API, { method: 'POST', redirect: 'follow',
@@ -159,6 +165,7 @@
   var face = null;
   var gps = null;
   var modelsP = null, selfieMode = false, shot = null, busy = false, modelsReady = false, loopTimer = null, watchId = null, stream = null;
+  var infoGps = false;
 
   function show(el, on) { $(el).classList.toggle('hide', !on); }
   function setStat(which, state, text) {
@@ -173,13 +180,12 @@
   }
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
 
-  /* ---------------- login ---------------- */
   var saved = store('att_code'); if (saved) $('code').value = saved;
 
   $('btnLogin').onclick = function () {
     var code = $('code').value.trim(), pin = $('pin').value.trim();
     if (!code || !pin) { message('loginMsg', 'err', 'Enter employee code and PIN.'); return; }
-    $('btnLogin').disabled = true; $('btnLogin').textContent = 'Checking…';
+    $('btnLogin').disabled = true; $('btnLogin').textContent = 'Checking...';
     google.script.run
       .withSuccessHandler(function (r) {
         $('btnLogin').disabled = false; $('btnLogin').textContent = 'Continue';
@@ -204,7 +210,7 @@
       return;
     }
     var link = this, old = link.textContent;
-    link.textContent = 'Checking…';
+    link.textContent = 'Checking...';
     show('statusMsg', false);
     google.script.run
       .withSuccessHandler(function (r) {
@@ -229,11 +235,11 @@
 
   $('btnLogout').onclick = function () {
     stopAll(); me = null; $('pin').value = '';
+    show('infoBox', false);
     show('vPunch', false); show('vLogin', true);
     startLoginCamera();
   };
 
-  /* ---------------- face sign-in (no code/PIN) ---------------- */
   var loginStream = null, loginTimer = null, lastIdentify = 0, identifying = false;
 
   function startLoginCamera() {
@@ -241,11 +247,11 @@
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       loginFallback('Live camera is not available here. Sign in with your code & PIN.'); return;
     }
-    setStat('Login', '', 'Starting camera…');
+    setStat('Login', '', 'Starting camera...');
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
       .then(function (s) {
         loginStream = s; $('loginVideo').srcObject = s;
-        setStat('Login', '', 'Loading face recognition…');
+        setStat('Login', '', 'Loading face recognition...');
         return loadModels();
       })
       .then(function () { if (loginStream) { setStat('Login', '', 'Look at the camera'); loginLoop(); } })
@@ -282,12 +288,12 @@
           $('loginCam').className = 'cam ok';
           if (Date.now() - lastIdentify > 2000) {
             identifying = true;
-            setStat('Login', '', 'Recognizing…');
+            setStat('Login', '', 'Recognizing...');
             faceapi.detectSingleFace(v, opts).withFaceLandmarks(true).withFaceDescriptor()
               .then(function (d) { if (d) { tryIdentify(d.descriptor); } else { identifying = false; } })
               .catch(function () { identifying = false; });
           } else {
-            setStat('Login', '', 'Hold still…');
+            setStat('Login', '', 'Hold still...');
           }
         } else {
           $('loginCam').className = 'cam bad';
@@ -300,7 +306,7 @@
 
   function tryIdentify(desc) {
     identifying = true; lastIdentify = Date.now();
-    setStat('Login', '', 'Recognizing…');
+    setStat('Login', '', 'Recognizing...');
     var arr = Array.prototype.slice.call(desc);
     google.script.run
       .withSuccessHandler(function (r) {
@@ -316,12 +322,11 @@
       })
       .withFailureHandler(function (e) {
         identifying = false;
-        setStat('Login', 'err', 'No connection to server. Trying again…');
+        setStat('Login', 'err', 'No connection to server. Trying again...');
       })
       .identify(arr);
   }
 
-  /* ---------------- punch screen ---------------- */
   function openPunch() {
     stopLoginCamera();
     show('vLogin', false); show('vPunch', true); show('punchMsg', false);
@@ -329,6 +334,26 @@
     refreshState();
     startCamera();
     startGps();
+    infoGps = false;
+    show('infoBox', false);
+    loadInfo();
+  }
+
+  function loadInfo() {
+    if (!me) return;
+    var la = gps ? gps.lat : null, lo = gps ? gps.lng : null;
+    google.script.run
+      .withSuccessHandler(function (r) {
+        if (!r || !r.ok) return;
+        var td = new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+        var site = r.siteHere || (r.siteSet && String(r.siteSet).toUpperCase() !== 'ALL' ? r.siteSet : '');
+        $('iSite').textContent = site ? ('\uD83D\uDCCD You are at: ' + site) : '';
+        $('iToday').textContent = r.todayIn ? ('\u2713 Today (' + td + ') \u2014 punched IN at ' + r.todayIn) : '';
+        if (r.y) { $('iYest').textContent = 'Yesterday (' + r.y.date + '):   IN ' + (r.y.in || '\u2014') + '    \u00B7    OUT ' + (r.y.out || '\u2014'); }
+        show('infoBox', true);
+      })
+      .withFailureHandler(function () {})
+      .info(me.code, la, lo);
   }
 
   function refreshState() {
@@ -362,17 +387,16 @@
     $('btnOut').disabled = !ready || !me.openSince;
   }
 
-  /* ---------------- camera + face ---------------- */
   function startCamera() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       useSelfie('Live camera is not available in this browser.'); return;
     }
-    setStat('Face', '', 'Requesting camera…');
+    setStat('Face', '', 'Requesting camera...');
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
       .then(function (s) {
         stream = s; $('video').srcObject = s;
         selfieMode = false; show('selfieBox', false); show('photo', false);
-        setStat('Face', '', 'Loading face detection…');
+        setStat('Face', '', 'Loading face detection...');
         return loadModels();
       })
       .then(function () { if (stream) { setStat('Face', '', 'Look at the camera'); loop(); } })
@@ -380,7 +404,7 @@
         if (stream) { setStat('Face', 'err', 'Camera / face detection error: ' + (e && e.message ? e.message : e)); return; }
         var name = e && e.name;
         if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
-          useSelfie('Camera permission is blocked for this app. Open your browser\u2019s site settings, allow Camera, then tap "Try live camera again" below.');
+          useSelfie('Camera permission is blocked for this app. Open your browser site settings, allow Camera, then tap "Try live camera again" below.');
         } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
           useSelfie('No front camera was found on this device. Use "Take selfie" instead.');
         } else {
@@ -410,7 +434,7 @@
         if (d && d.detection.box.width > v.videoWidth * 0.18) {
           gotFace(d.descriptor);
         } else {
-          setStat('Face', '', d ? 'Move closer to the camera' : 'No face – look at the camera'); $('cam').className = 'cam bad';
+          setStat('Face', '', d ? 'Move closer to the camera' : 'No face - look at the camera'); $('cam').className = 'cam bad';
         }
         updateButtons(); next();
       })
@@ -426,7 +450,7 @@
   $('btnSelfie').onclick = function () { $('selfie').value = ''; $('selfie').click(); };
   $('selfie').onchange = function () {
     var f = this.files && this.files[0]; if (!f) return;
-    setStat('Face', '', 'Checking face…');
+    setStat('Face', '', 'Checking face...');
     var rd = new FileReader();
     rd.onload = function () {
       var img = new Image();
@@ -468,13 +492,13 @@
     return c.toDataURL('image/jpeg', 0.6);
   }
 
-  /* ---------------- GPS ---------------- */
   function startGps() {
     if (!navigator.geolocation) { setStat('Gps', 'err', 'GPS not supported on this phone/browser.'); return; }
     var onPos = function (p) {
       gps = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, at: Date.now() };
-      setStat('Gps', 'ok', 'Location ready  (' + gps.lat.toFixed(5) + ', ' + gps.lng.toFixed(5) + '  ±' + Math.round(gps.acc) + ' m)');
+      setStat('Gps', 'ok', 'Location ready  (' + gps.lat.toFixed(5) + ', ' + gps.lng.toFixed(5) + '  +-' + Math.round(gps.acc) + ' m)');
       updateButtons();
+      if (!infoGps) { infoGps = true; loadInfo(); }
     };
     var onErr = function (e) {
       setStat('Gps', 'err', e.code === 1 ? 'Location blocked. Turn on GPS and allow location for this app, then reopen it.'
@@ -492,12 +516,11 @@
     face = null; gps = null; shot = null; selfieMode = false; show('selfieBox', false); show('photo', false);
   }
 
-  /* ---------------- actions ---------------- */
   function setBusy(on) { busy = on; updateButtons(); }
 
   $('btnEnroll').onclick = function () {
     if (!faceFresh()) return;
-    var sent = face.descriptor; setBusy(true); message('punchMsg', 'ok', 'Registering face…');
+    var sent = face.descriptor; setBusy(true); message('punchMsg', 'ok', 'Registering face...');
     google.script.run
       .withSuccessHandler(function (r) {
         setBusy(false);
@@ -517,13 +540,13 @@
   }
 
   function sendPunch(payload) {
-    setBusy(true); message('punchMsg', 'ok', 'Saving…');
+    setBusy(true); message('punchMsg', 'ok', 'Saving...');
     google.script.run
       .withSuccessHandler(function (r) {
         setBusy(false);
         if (r && r.ok) {
           me.openSince = r.type === 'IN' ? new Date().toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) : '';
-          message('punchMsg', 'ok', '✔ ' + r.msg, r.detail);
+          message('punchMsg', 'ok', 'Done - ' + r.msg, r.detail);
           if (selfieMode) { face = null; setStat('Face', '', 'Take a new selfie for the next punch.'); }
           refreshState();
         } else if (r && r.confirm && !payload.force) {
@@ -533,13 +556,12 @@
           message('punchMsg', 'err', (r && r.msg) || 'Punch failed.');
         }
       })
-      .withFailureHandler(function (e) { setBusy(false); message('punchMsg', 'err', 'Not saved – no connection. Try again.', e && e.message); })
+      .withFailureHandler(function (e) { setBusy(false); message('punchMsg', 'err', 'Not saved - no connection. Try again.', e && e.message); })
       .punch(payload);
   }
   $('btnIn').onclick = function () { doPunch('IN'); };
   $('btnOut').onclick = function () { doPunch('OUT'); };
 
-  /* ---------------- install as app ---------------- */
   var deferred = null;
   var standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
   window.addEventListener('beforeinstallprompt', function (e) {
@@ -559,11 +581,9 @@
   }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 
-  /* ---------------- warm up: wake the server, then start face sign-in ---------------- */
   google.script.run.withSuccessHandler(function () {}).withFailureHandler(function () {}).ping();
   startLoginCamera();
 
-  /* ---------------- clock ---------------- */
   setInterval(function () {
     var t = new Date().toLocaleTimeString([], { hour12: false });
     $('clock').textContent = t;
